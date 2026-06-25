@@ -532,13 +532,27 @@ def page_model():
         disc=disc, deg=deg, exch=exch,
     )
 
-    if 'R' not in st.session_state or run:
+    # ── FIX #2: auto-recompute whenever ANY input has changed,
+    #    not only when the "Run Analysis" button is pressed.
+    #    This keeps st.session_state['R'] always in sync with
+    #    the live widget values (including `n`), which is what
+    #    was causing the op/ev/cx length-mismatch ValueError.
+    if ('R' not in st.session_state
+            or run
+            or st.session_state.get('p') != p):
         with st.spinner("Running model…"):
             st.session_state['R'] = run_model(p)
             st.session_state['p'] = p
 
     R  = st.session_state['R']
-    op = [str(i) for i in range(1, n+1)]
+
+    # ── FIX #1: derive the operator count from the data that is
+    #    ACTUALLY inside R (len(R['ev'])), not from the live `n`
+    #    widget value. Even with FIX #2 above this is the safer,
+    #    defensive choice — it guarantees op/ev/cx can never go
+    #    out of sync with each other inside this render pass.
+    n_results = len(R['ev'])
+    op = [str(i) for i in range(1, n_results + 1)]
 
     t1, t2, t3, t4 = st.tabs([
         "🛺  Objective 1 — Operational",
@@ -574,7 +588,9 @@ def page_model():
         # ── Figure 1: Daily Energy per Operator ──────
         sh("📊", "Figure 1: Daily Energy Consumption per Operator")
         fig, ax = plt.subplots(figsize=(10, 3.8))
-        ev  = R['ev'][:n]
+        # FIX: slice using n_results (length of R['ev']) so this
+        # always matches `op`, which is also built from n_results.
+        ev  = R['ev'][:n_results]
         cx  = ['#F59E0B' if e<=E_ch else '#EF4444'
                for e in ev]
         ax.bar(op, ev, color=cx, edgecolor='none', width=0.65)
@@ -627,7 +643,7 @@ def page_model():
         # ── Descriptive Statistics Table ─────────────
         divider()
         sh("📋", "Descriptive Statistics Summary")
-        ev_all = R['ev'][:n]
+        ev_all = R['ev'][:n_results]
         stats  = pd.DataFrame({
             'Parameter':[
                 'Energy per Charge (kWh)',
@@ -979,7 +995,7 @@ def page_model():
         divider()
         sh("📋", "Techno-Economic Performance Summary")
 
-        # ── FIX: All lists have exactly 13 rows ───────
+        # ── All lists have exactly 13 rows ────────────
         te = pd.DataFrame({
             'Category':[
                 'Obj 1','Obj 1','Obj 1','Obj 1',
